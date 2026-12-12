@@ -14,6 +14,7 @@ import (
 
 	"github.com/nano-harness/nano-agent/pkg/config"
 	"github.com/nano-harness/nano-agent/pkg/logger"
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
 	pkgruntime "github.com/nano-harness/nano-agent/pkg/runtime"
 )
 
@@ -309,7 +310,7 @@ func (m *Manager) IsRunning() bool {
 		return false
 	default:
 		// Check if process exists
-		if err := syscall.Kill(pid, 0); err == nil {
+		if processutil.Exists(pid) {
 			return true
 		}
 	}
@@ -347,7 +348,7 @@ func (m *Manager) Logs(lines int) ([]string, error) {
 		return nil, fmt.Errorf("log file not configured")
 	}
 	cmd := exec.Command("tail", "-n", strconv.Itoa(lines), m.config.LogFile)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	processutil.SetGroup(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, err

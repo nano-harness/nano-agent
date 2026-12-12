@@ -12,9 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nano-harness/nano-agent/pkg/logger"
-	"github.com/nano-harness/nano-agent/pkg/sandbox"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nano-harness/nano-agent/pkg/logger"
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
+	"github.com/nano-harness/nano-agent/pkg/sandbox"
 )
 
 // MCPClient manages connections to multiple MCP servers
@@ -300,7 +301,7 @@ func (c *MCPClient) createTransport(ctx context.Context, config MCPServerConfig)
 
 		cmd := exec.Command(command, args...)
 		// place child in its own process group so we can terminate group
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		processutil.SetGroup(cmd)
 		return &mcp.CommandTransport{Command: cmd}, cmd, nil
 
 	case TransportType("sse"):
@@ -450,7 +451,7 @@ func (c *MCPClient) Stop() error {
 				logger.Infof("Terminating process for server %s", name)
 				pid := conn.process.Process.Pid
 				// Try graceful TERM to the whole process group first
-				_ = syscall.Kill(-pid, syscall.SIGTERM)
+				_ = processutil.KillGroup(-pid, syscall.SIGTERM)
 				// Wait briefly for graceful shutdown
 				deadline := time.Now().Add(3 * time.Second)
 				for time.Now().Before(deadline) {
@@ -461,7 +462,7 @@ func (c *MCPClient) Stop() error {
 				}
 				// Force kill if still alive
 				if err := conn.process.Process.Signal(syscall.Signal(0)); err == nil {
-					_ = syscall.Kill(-pid, syscall.SIGKILL)
+					_ = processutil.KillGroup(-pid, syscall.SIGKILL)
 				}
 			}
 		}
@@ -955,7 +956,7 @@ func (c *MCPClient) ReconnectServer(_ context.Context, serverName string) error 
 	// Extra diagnostics: log new stdio process PID and PGID for troubleshooting
 	if TransportType(serverConfig.Transport) == TransportSTDIO && cmd != nil && cmd.Process != nil {
 		pid := cmd.Process.Pid
-		if pgid, err := syscall.Getpgid(pid); err == nil {
+		if pgid, err := processutil.GroupID(pid); err == nil {
 			logger.Infof("Reconnected server %s: stdio process pid=%d, pgid=%d", serverName, pid, pgid)
 		} else {
 			logger.Infof("Reconnected server %s: stdio process pid=%d (pgid unknown: %v)", serverName, pid, err)

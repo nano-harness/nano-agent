@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
 
 	"github.com/nano-harness/nano-agent/pkg/logger"
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
 )
 
 const (
@@ -108,7 +108,7 @@ func (lf *LockFile) IsLocked() bool {
 	}
 
 	// Check if process is still running
-	if err := syscall.Kill(pid, 0); err == nil {
+	if processutil.Exists(pid) {
 		return true
 	}
 

@@ -13,8 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nano-harness/nano-agent/pkg/logger"
 	"github.com/google/uuid"
+	"github.com/nano-harness/nano-agent/pkg/logger"
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
 )
 
 // BackgroundTaskStatus represents the status of a background task
@@ -163,9 +164,7 @@ func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, w
 	cmd.Dir = workdir
 
 	// Set process group for proper cleanup
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true,
-	}
+	processutil.SetGroup(cmd)
 
 	// Redirect output to limited writer
 	limitedWriter := &limitedFileWriter{
@@ -335,7 +334,7 @@ func (m *BackgroundTaskManager) Kill(taskID string) error {
 	// Try graceful SIGTERM first
 	if task.cmd.Process != nil && runtime.GOOS != "windows" {
 		pgid := -task.cmd.Process.Pid
-		_ = syscall.Kill(pgid, syscall.SIGTERM)
+		_ = processutil.KillGroup(pgid, syscall.SIGTERM)
 
 		// Wait for grace period
 		timer := time.NewTimer(BgKillGracePeriod)
@@ -343,7 +342,7 @@ func (m *BackgroundTaskManager) Kill(taskID string) error {
 		select {
 		case <-timer.C:
 			// Grace period expired, force kill
-			_ = syscall.Kill(pgid, syscall.SIGKILL)
+			_ = processutil.KillGroup(pgid, syscall.SIGKILL)
 			<-task.waitDone
 		case <-task.waitDone:
 			// Process exited gracefully

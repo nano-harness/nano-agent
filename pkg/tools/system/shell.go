@@ -17,6 +17,7 @@ import (
 	"github.com/nano-harness/nano-agent/pkg/config"
 	"github.com/nano-harness/nano-agent/pkg/interfaces"
 	"github.com/nano-harness/nano-agent/pkg/middleware"
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
 	"github.com/nano-harness/nano-agent/pkg/sandbox"
 )
 
@@ -594,9 +595,7 @@ func (t *ShellTool) executeCommand(ctx context.Context, command, directory strin
 	cmd.Env = cmdEnv
 
 	// Set process group for better process management
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true,
-	}
+	processutil.SetGroup(cmd)
 
 	result := &CommandResult{
 		Command:   command,
@@ -648,14 +647,14 @@ func (t *ShellTool) executeCommand(ctx context.Context, command, directory strin
 					}
 					pgid := -cmd.Process.Pid
 					// Try graceful SIGTERM first
-					_ = syscall.Kill(pgid, syscall.SIGTERM)
+					_ = processutil.KillGroup(pgid, syscall.SIGTERM)
 					// Give it 200ms grace period
 					timer := time.NewTimer(200 * time.Millisecond)
 					defer timer.Stop()
 					select {
 					case <-timer.C:
 						// Grace period expired, force kill
-						_ = syscall.Kill(pgid, syscall.SIGKILL)
+						_ = processutil.KillGroup(pgid, syscall.SIGKILL)
 					case <-waitedCh:
 						// Process already exited gracefully
 					}

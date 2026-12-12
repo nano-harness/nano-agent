@@ -7,9 +7,9 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
+	processutil "github.com/nano-harness/nano-agent/pkg/process"
 	"github.com/nano-harness/nano-agent/pkg/sandbox"
 )
 
@@ -74,7 +74,7 @@ func (r *CommandRuntime) ExecutePrelude(ctx context.Context, cmd Command) ([]Pre
 		}
 		execCmd.Env = os.Environ()
 		if runtime.GOOS != "windows" {
-			execCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			processutil.SetGroup(execCmd)
 		}
 		output, runErr := execCmd.CombinedOutput()
 		result.Success = runErr == nil
