@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            output: bin/nano
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            output: bin/nano
+          - os: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            output: bin/nano
+          - os: macos-15
+            goos: darwin
+            goarch: arm64
+            output: bin/nano
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            output: bin/nano.exe
+    env:
+      ASSET: nano-${{ matrix.goos }}-${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Build nano
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p bin
+          BUILD_TIME=$(date -u '+%Y-%m-%d_%H:%M:%S')
+          COMMIT_HASH=$(git rev-parse --short HEAD)
+          go build -ldflags="-X github.com/nano-harness/nano-agent/pkg/version.Version=${GITHUB_REF_NAME} -X github.com/nano-harness/nano-agent/pkg/version.BuildTime=${BUILD_TIME} -X github.com/nano-harness/nano-agent/pkg/version.CommitHash=${COMMIT_HASH}" -o "${{ matrix.output }}" ./cmd/nano
+
+      - name: Package Unix release
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p package/"$ASSET" dist
+          cp "${{ matrix.output }}" "package/$ASSET/nano"
+          tar -C package -czf "dist/$ASSET.tar.gz" "$ASSET"
+          (cd dist && shasum -a 256 "$ASSET.tar.gz" > "$ASSET.tar.gz.sha256")
+
+      - name: Package Windows release
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package, dist | Out-Null
+          Copy-Item "${{ matrix.output }}" "package/nano.exe"
+          Compress-Archive -Path "package/nano.exe" -DestinationPath "dist/$env:ASSET.zip"
+          $hash = (Get-FileHash "dist/$env:ASSET.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:ASSET.zip" | Out-File "dist/$env:ASSET.zip.sha256" -Encoding ascii
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release assets
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/**/*

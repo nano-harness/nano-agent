@@ -10,6 +10,21 @@
 >
 > Part of the [nano series](https://nano-harness.github.io) — [nano-symphony](https://github.com/nano-harness/nano-symphony) · [nano-agent](https://github.com/nano-harness/nano-agent) · [nano-cloud](https://github.com/nano-harness/nano-cloud). Pairs with the [harness-101](https://nano-harness.github.io) course.
 
+## Get Started
+
+Tagged [releases](https://github.com/nano-harness/nano-agent/releases) provide Linux, macOS, and Windows binaries with SHA256 checksums. Download the archive for your platform, unpack `nano`, and place it on your `PATH`. You can also [build from source](#build-from-source).
+
+Configure an OpenAI-compatible provider and start the interactive TUI:
+
+```bash
+export NANO_API_KEY="your-llm-api-key"
+export NANO_BASE_URL="https://your-provider.example/v1"  # optional for the provider default
+export NANO_MODEL="your-model"                          # optional for the provider default
+nano
+```
+
+Prefer automation? Start the daemon with `nano daemon start` and use the [Daemon API](./docs/operations/DAEMON_API.md). The API key is required; never commit it to the repository.
+
 ## ✨ Features
 
 - **Swarm Multi-Agent System**: Team-lead agents can spawn and coordinate multiple teammate agents for parallel task execution, with mailbox-based communication and daemon API for team session management

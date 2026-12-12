@@ -4,6 +4,21 @@
 
 一个用Go语言构建的轻量级AI代码助手，具有模块化工具架构和基于回合的对话流程。nano-agent支持任何兼容OpenAI API的LLM提供商，用于智能代码分析、修改和生成任务。
 
+## 快速开始
+
+带标签的 [Release](https://github.com/nano-harness/nano-agent/releases) 提供 Linux、macOS 和 Windows 预编译二进制及 SHA256 校验文件。下载匹配平台的压缩包，解压 `nano` 并放入 `PATH`，也可以[从源码编译](#源码编译)。
+
+配置 OpenAI 兼容提供商并启动交互式 TUI：
+
+```bash
+export NANO_API_KEY="your-llm-api-key"
+export NANO_BASE_URL="https://your-provider.example/v1"  # 使用提供商默认地址时可省略
+export NANO_MODEL="your-model"                          # 使用提供商默认模型时可省略
+nano
+```
+
+自动化场景可运行 `nano daemon start`，再使用 [Daemon API](./docs/operations/DAEMON_API.md)。API key 必须配置，且不应提交到仓库。
+
 ## ✨ 特性
 
 - **多种运行模式**: TUI交互模式、Bubble Tea TUI 模式、Daemon后台服务模式、Client客户端模式和一次性 Binary 模式
