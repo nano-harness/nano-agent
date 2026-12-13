@@ -413,29 +413,32 @@ func NewConfigCommand() *cobra.Command {
 		Short: "Show current configuration",
 	}
 	var effective bool
+	var showSecrets bool
 	configShowCmd.Flags().BoolVar(&effective, "effective", false, "emit full merged config including env overrides and defaults")
-	configShowCmd.Run = func(_ *cobra.Command, _ []string) {
+	configShowCmd.Flags().BoolVar(&showSecrets, "show-secrets", false, "show secret values without redaction")
+	configShowCmd.Run = func(cmd *cobra.Command, _ []string) {
 		cfg := config.Get()
 		if cfg == nil {
-			fmt.Println("No configuration loaded")
+			cmd.Print("No configuration loaded\n")
 			return
 		}
 		if effective {
 			data, err := yaml.Marshal(cfg)
+			if err == nil && !showSecrets {
+				data, err = redactYAMLForDisplay(data)
+			}
 			if err != nil {
-				fmt.Printf("Error: %v\n", err)
+				cmd.Printf("Error: %v\n", err)
 				return
 			}
-			fmt.Print(string(data))
+			cmd.Print(string(data))
 			return
 		}
 		maskedKey := cfg.APIKey
-		if len(maskedKey) > 4 {
-			maskedKey = "sk-****" + maskedKey[len(maskedKey)-4:]
-		} else if maskedKey != "" {
-			maskedKey = "sk-****"
+		if !showSecrets && maskedKey != "" {
+			maskedKey = redactedConfigValue
 		}
-		fmt.Printf("api_key: %s\nmodel: %s\nbase_url: %s\n", maskedKey, cfg.Model, cfg.BaseURL)
+		cmd.Printf("api_key: %s\nmodel: %s\nbase_url: %s\n", maskedKey, cfg.Model, cfg.BaseURL)
 	}
 	configCmd.AddCommand(configShowCmd)
 
@@ -444,7 +447,7 @@ func NewConfigCommand() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "Set a configuration key (supports dot-path keys like advanced.fork.max_depth)",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			key, value := args[0], args[1]
 
 			// Read existing config into a map (or start with an empty map)
@@ -473,7 +476,11 @@ func NewConfigCommand() *cobra.Command {
 			if err := os.WriteFile(cfgPath, out, 0o600); err != nil {
 				return fmt.Errorf("failed to write %s: %w", cfgPath, err)
 			}
-			fmt.Printf("Set %s = %s\n", key, value)
+			displayValue := value
+			if isSensitiveConfigKey(key) {
+				displayValue = redactedConfigValue
+			}
+			cmd.Printf("Set %s = %s\n", key, displayValue)
 			return nil
 		},
 	})

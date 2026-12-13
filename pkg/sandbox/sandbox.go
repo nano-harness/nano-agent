@@ -18,9 +18,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/nano-harness/nano-agent/pkg/config"
 	"github.com/nano-harness/nano-agent/pkg/logger"
-	"github.com/bmatcuk/doublestar/v4"
 )
 
 // Backend identifies the execution isolation backend selected for a sandbox.
@@ -237,11 +237,9 @@ var defaultBlockedPaths = []string{
 	"/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/passwd", "/etc/group",
 }
 
-// defaultBlockedDirs lists directory path suffixes (slash-normalised) that are
-// always blocked. Matching uses exact equality (path IS the dir) or prefix+"/",
-// so /home/user/.ssh and /root/.ssh are both caught.
+// defaultBlockedDirs lists HOME-relative directories that are always blocked.
 var defaultBlockedDirs = []string{
-	"/.ssh", "/.gnupg", "/.aws", "/.kube", "/.docker",
+	"~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.docker",
 }
 
 // defaultBlockedPatterns contains glob patterns (doublestar) that are always blocked.
@@ -337,6 +335,38 @@ func (p *PathChecker) AllowedPaths() []string {
 	return p.cfg.AllowedPaths
 }
 
+func pathWithinDir(path, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func defaultBlockedHomeDirs(home string) []string {
+	homeAbs, err := filepath.Abs(home)
+	if err != nil {
+		return nil
+	}
+	homeAbs = filepath.Clean(homeAbs)
+	homeVariants := []string{homeAbs}
+	if resolvedHome, resolveErr := filepath.EvalSymlinks(homeAbs); resolveErr == nil {
+		homeVariants = append(homeVariants, resolvedHome)
+	}
+
+	var blockedDirs []string
+	for _, homeDir := range homeVariants {
+		for _, dir := range defaultBlockedDirs {
+			blocked := filepath.Join(homeDir, strings.TrimPrefix(dir, "~/"))
+			blockedDirs = append(blockedDirs, blocked)
+			if resolved, resolveErr := filepath.EvalSymlinks(blocked); resolveErr == nil {
+				blockedDirs = append(blockedDirs, resolved)
+			}
+		}
+	}
+	return blockedDirs
+}
+
 // enforceDefaultBlocklist checks the given path against the always-enforced default blacklist.
 // Returns an error if the path matches any default blocked path, dir, or pattern.
 // This function is called unconditionally, even when sandbox is disabled.
@@ -354,22 +384,11 @@ func enforceDefaultBlocklist(absPath, cleanAbs string) error {
 		}
 	}
 
-	// Check against default blocked directories
-	for _, dir := range defaultBlockedDirs {
-		// Also check home-expanded versions
-		expandedDir := dir
-		if homeErr == nil && strings.HasPrefix(dir, "~/") {
-			expandedDir = filepath.ToSlash(filepath.Join(home, dir[2:]))
-		}
-
-		if slashPath == dir || strings.HasPrefix(slashPath, dir+"/") ||
-			slashClean == dir || strings.HasPrefix(slashClean, dir+"/") {
-			return fmt.Errorf("sandbox: access denied – path %q is in a protected directory. Hint: use run_shell_command if you genuinely need access", absPath)
-		}
-
-		if expandedDir != dir && (slashPath == expandedDir || strings.HasPrefix(slashPath, expandedDir+"/") ||
-			slashClean == expandedDir || strings.HasPrefix(slashClean, expandedDir+"/")) {
-			return fmt.Errorf("sandbox: access denied – path %q is in a protected directory. Hint: use run_shell_command if you genuinely need access", absPath)
+	if homeErr == nil {
+		for _, blockedDir := range defaultBlockedHomeDirs(home) {
+			if pathWithinDir(absPath, blockedDir) || pathWithinDir(cleanAbs, blockedDir) {
+				return fmt.Errorf("sandbox: access denied – path %q is in a protected directory. Hint: use run_shell_command if you genuinely need access", absPath)
+			}
 		}
 	}
 

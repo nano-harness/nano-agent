@@ -101,6 +101,7 @@ type Toolbox struct {
 	readFileState   *filesystem.ReadFileState // shared by ReadFileTool and EditTool
 	chain           *middleware.Chain         // Middleware chain applied to all Execute calls
 	runtime         *toolruntime.Runtime
+	bgManager       *system.BackgroundTaskManager
 }
 
 // MCP returns the MCP client
@@ -226,6 +227,7 @@ func (tb *Toolbox) registerDefaultTools() {
 	homeDir, _ := os.UserHomeDir()
 	bgRootDir := filepath.Join(homeDir, ".nano", "bg-tasks")
 	bgManager := system.NewBackgroundTaskManager(bgRootDir)
+	tb.bgManager = bgManager
 
 	coreTools := []interfaces.Tool{
 		filesystem.NewReadFileToolWithState(tb.workingDir, config, pathChecker, readFileState),
@@ -429,6 +431,13 @@ func (tb *Toolbox) sendToolsUpdateEvent(eventType string) {
 
 // Close closes the tools update channel and cleans up resources
 func (tb *Toolbox) Close() {
+	if tb.bgManager != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := tb.bgManager.Shutdown(ctx); err != nil {
+			logger.Warnf("Failed to shut down background tasks: %v", err)
+		}
+		cancel()
+	}
 	if tb.toolsUpdateChan != nil {
 		close(tb.toolsUpdateChan)
 		tb.toolsUpdateChan = nil

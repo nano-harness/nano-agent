@@ -377,7 +377,7 @@ func (t *ShellTool) Execute(ctx context.Context, params map[string]interface{}) 
 
 	// Handle background execution if requested
 	if isBackground {
-		return t.spawnBackground(ctx, command, absDir, description, false)
+		return t.spawnBackground(ctx, command, absDir, environment, description, false)
 	}
 
 	// Execute command with timeout (auto-background on timeout)
@@ -385,7 +385,7 @@ func (t *ShellTool) Execute(ctx context.Context, params map[string]interface{}) 
 }
 
 // spawnBackground spawns a command as a background task
-func (t *ShellTool) spawnBackground(ctx context.Context, command, directory, description string, autoBackgrounded bool) (*interfaces.ToolResult, error) {
+func (t *ShellTool) spawnBackground(ctx context.Context, command, directory, environment, description string, autoBackgrounded bool) (*interfaces.ToolResult, error) {
 	if t.bgManager == nil {
 		return &interfaces.ToolResult{
 			Success:     false,
@@ -401,7 +401,7 @@ func (t *ShellTool) spawnBackground(ctx context.Context, command, directory, des
 		sessionID = tc.SessionID
 	}
 
-	task, err := t.bgManager.Spawn(ctx, sessionID, command, directory)
+	task, err := t.bgManager.Spawn(ctx, sessionID, command, directory, t.sandboxRuntime, t.buildEnvironment(environment))
 	if err != nil {
 		return &interfaces.ToolResult{
 			Success:     false,
@@ -512,7 +512,7 @@ func (t *ShellTool) executeWithAutoBackground(ctx context.Context, command, dire
 	case <-syncCtx.Done():
 		if syncCtx.Err() == context.DeadlineExceeded && t.bgManager != nil {
 			// Timeout - convert to background task
-			return t.spawnBackground(ctx, command, directory, description, true)
+			return t.spawnBackground(ctx, command, directory, environment, description, true)
 		}
 		// No background manager - wait for the command to finish timing out naturally
 		// The command will complete shortly with a timeout result

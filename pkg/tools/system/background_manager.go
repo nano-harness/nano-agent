@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nano-harness/nano-agent/pkg/logger"
 	processutil "github.com/nano-harness/nano-agent/pkg/process"
+	"github.com/nano-harness/nano-agent/pkg/sandbox"
 )
 
 // BackgroundTaskStatus represents the status of a background task
@@ -39,22 +40,25 @@ const (
 
 // BackgroundTask represents a long-running background task
 type BackgroundTask struct {
-	ID         string
-	Command    string
-	SessionID  string
-	Workdir    string
-	LogPath    string
-	Pid        int
-	mu         sync.RWMutex
-	Status     BackgroundTaskStatus
-	ExitCode   int
-	StartedAt  time.Time
-	FinishedAt *time.Time
-	cmd        *exec.Cmd
-	cancel     context.CancelFunc
-	logFile    *os.File
-	logMu      sync.Mutex
-	waitDone   chan struct{} // closed when the wait goroutine has finished cleanup
+	ID             string
+	Command        string
+	SessionID      string
+	Workdir        string
+	LogPath        string
+	Pid            int
+	mu             sync.RWMutex
+	Status         BackgroundTaskStatus
+	ExitCode       int
+	StartedAt      time.Time
+	FinishedAt     *time.Time
+	cmd            *exec.Cmd
+	cancel         context.CancelFunc
+	logFile        *os.File
+	logMu          sync.Mutex
+	waitDone       chan struct{} // closed when the wait goroutine has finished cleanup
+	sandboxRuntime sandbox.Runtime
+	sandboxEnv     *sandbox.SandboxEnvironment
+	cleanupCtx     context.Context
 }
 
 // GetStatus returns the task status using the task lock.
@@ -78,9 +82,10 @@ func (t *BackgroundTask) snapshot() (BackgroundTaskStatus, int, *time.Time) {
 
 // BackgroundTaskManager manages background shell tasks
 type BackgroundTaskManager struct {
-	mu      sync.RWMutex
-	tasks   map[string]*BackgroundTask
-	rootDir string
+	mu       sync.RWMutex
+	tasks    map[string]*BackgroundTask
+	rootDir  string
+	shutdown bool
 }
 
 // Get returns a task by ID.
@@ -112,9 +117,16 @@ func NewBackgroundTaskManager(rootDir string) *BackgroundTaskManager {
 }
 
 // Spawn creates and starts a new background task
-func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, workdir string) (*BackgroundTask, error) {
+func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, workdir string, sandboxRuntime sandbox.Runtime, environment []string) (*BackgroundTask, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if m.shutdown {
+		return nil, fmt.Errorf("background task manager is shut down")
+	}
+	if sandboxRuntime == nil {
+		return nil, fmt.Errorf("sandbox runtime is required")
+	}
 
 	// Check session task limit
 	sessionTaskCount := 0
@@ -148,6 +160,7 @@ func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, w
 
 	// Create independent context (not tied to parent ctx)
 	taskCtx, cancel := context.WithCancel(context.Background())
+	cleanupCtx := sandbox.WithEventPublisher(context.Background(), sandbox.EventPublisherFromContext(ctx))
 
 	// Parse shell command
 	var shell string
@@ -160,8 +173,33 @@ func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, w
 		shellArgs = []string{"-c", command}
 	}
 
-	cmd := exec.CommandContext(taskCtx, shell, shellArgs...)
+	cmdEnv := append([]string(nil), environment...)
+	sandboxEnv, err := sandboxRuntime.PrepareCommand(ctx, sandbox.SandboxRequest{
+		Command:    shell,
+		Args:       shellArgs,
+		WorkingDir: workdir,
+		Env:        cmdEnv,
+		Metadata: map[string]interface{}{
+			"tool":       "run_shell_command",
+			"background": true,
+			"session_id": sessionID,
+			"task_id":    taskID,
+		},
+	})
+	if err != nil {
+		_ = logFile.Close()
+		cancel()
+		return nil, fmt.Errorf("sandbox wrap failed: %w", err)
+	}
+	if sandboxEnv == nil {
+		_ = logFile.Close()
+		cancel()
+		return nil, fmt.Errorf("sandbox wrap failed: empty sandbox environment")
+	}
+
+	cmd := exec.CommandContext(taskCtx, sandboxEnv.Command, sandboxEnv.Args...)
 	cmd.Dir = workdir
+	cmd.Env = cmdEnv
 
 	// Set process group for proper cleanup
 	processutil.SetGroup(cmd)
@@ -178,22 +216,28 @@ func (m *BackgroundTaskManager) Spawn(ctx context.Context, sessionID, command, w
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 		cancel()
+		if cleanupErr := sandboxRuntime.Cleanup(cleanupCtx, sandboxEnv); cleanupErr != nil {
+			logger.Warnf("Failed to clean up sandbox for background task %s: %v", taskID, cleanupErr)
+		}
 		return nil, fmt.Errorf("failed to start command: %w", err)
 	}
 
 	task := &BackgroundTask{
-		ID:        taskID,
-		Command:   command,
-		SessionID: sessionID,
-		Workdir:   workdir,
-		LogPath:   logPath,
-		Pid:       cmd.Process.Pid,
-		Status:    BgStatusRunning,
-		StartedAt: time.Now(),
-		cmd:       cmd,
-		cancel:    cancel,
-		logFile:   logFile,
-		waitDone:  make(chan struct{}),
+		ID:             taskID,
+		Command:        command,
+		SessionID:      sessionID,
+		Workdir:        workdir,
+		LogPath:        logPath,
+		Pid:            cmd.Process.Pid,
+		Status:         BgStatusRunning,
+		StartedAt:      time.Now(),
+		cmd:            cmd,
+		cancel:         cancel,
+		logFile:        logFile,
+		waitDone:       make(chan struct{}),
+		sandboxRuntime: sandboxRuntime,
+		sandboxEnv:     sandboxEnv,
+		cleanupCtx:     cleanupCtx,
 	}
 
 	m.tasks[taskID] = task
@@ -222,6 +266,11 @@ func sessionIDPrefix(sessionID string) string {
 // waitTask waits for a task to complete and updates its status
 func (m *BackgroundTaskManager) waitTask(task *BackgroundTask) {
 	defer close(task.waitDone)
+	defer func() {
+		if err := task.sandboxRuntime.Cleanup(task.cleanupCtx, task.sandboxEnv); err != nil {
+			logger.Warnf("Failed to clean up sandbox for background task %s: %v", task.ID, err)
+		}
+	}()
 
 	err := task.cmd.Wait()
 	now := time.Now()
@@ -375,6 +424,31 @@ func (m *BackgroundTaskManager) List(sessionID string) []*BackgroundTask {
 		}
 	}
 	return tasks
+}
+
+// Shutdown stops all running tasks and waits for their sandbox cleanup.
+func (m *BackgroundTaskManager) Shutdown(ctx context.Context) error {
+	m.mu.Lock()
+	m.shutdown = true
+	tasks := make([]*BackgroundTask, 0, len(m.tasks))
+	for _, task := range m.tasks {
+		tasks = append(tasks, task)
+	}
+	m.mu.Unlock()
+
+	var firstErr error
+	for _, task := range tasks {
+		if task.GetStatus() != BgStatusRunning {
+			continue
+		}
+		if err := m.Kill(task.ID); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if err := ctx.Err(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	return firstErr
 }
 
 // gcSessionLocked removes oldest completed/failed tasks for a session (must be called with lock held)

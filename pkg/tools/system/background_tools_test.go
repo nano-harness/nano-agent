@@ -12,7 +12,7 @@ func TestBashOutputTool_Execute(t *testing.T) {
 	tool := NewBashOutputTool(bgManager)
 
 	// Spawn a background task first
-	task, _ := bgManager.Spawn(context.Background(), "test-session", "echo line1 && echo line2 && echo line3", "/tmp")
+	task, _ := spawnTestTask(bgManager, "test-session", "echo line1 && echo line2 && echo line3", "/tmp")
 
 	// Wait for output
 	waitForCompletion(task.ID, bgManager, 500)
@@ -47,7 +47,7 @@ func TestBashOutputTool_SessionIsolation(t *testing.T) {
 	bgManager := NewBackgroundTaskManager(tempDir)
 	tool := NewBashOutputTool(bgManager)
 
-	taskA, _ := bgManager.Spawn(context.Background(), "session-a", "echo hello", "/tmp")
+	taskA, _ := spawnTestTask(bgManager, "session-a", "echo hello", "/tmp")
 	waitForCompletion(taskA.ID, bgManager, 500)
 
 	// Wrong session_id should be rejected.
@@ -68,7 +68,7 @@ func TestBashOutputTool_IncrementalRead(t *testing.T) {
 	bgManager := NewBackgroundTaskManager(tempDir)
 	tool := NewBashOutputTool(bgManager)
 
-	task, _ := bgManager.Spawn(context.Background(), "test-session", "echo line1 && sleep 0.3 && echo line2 && sleep 0.3 && echo line3", "/tmp")
+	task, _ := spawnTestTask(bgManager, "test-session", "echo line1 && sleep 0.3 && echo line2 && sleep 0.3 && echo line3", "/tmp")
 
 	// First read - should get line1
 	waitForOutput(task.ID, bgManager, 200)
@@ -116,7 +116,7 @@ func TestBashOutputTool_MaxLines(t *testing.T) {
 	tool := NewBashOutputTool(bgManager)
 
 	// Generate many lines
-	task, _ := bgManager.Spawn(context.Background(), "test-session", "i=1; while [ $i -le 100 ]; do echo line$i; i=$((i+1)); done", "/tmp")
+	task, _ := spawnTestTask(bgManager, "test-session", "i=1; while [ $i -le 100 ]; do echo line$i; i=$((i+1)); done", "/tmp")
 	waitForCompletion(task.ID, bgManager, 1000)
 
 	// Read with max_lines
@@ -170,7 +170,7 @@ func TestKillBashTool_Execute(t *testing.T) {
 	tool := NewKillBashTool(bgManager)
 
 	// Spawn long-running task
-	task, _ := bgManager.Spawn(context.Background(), "test-session", "sleep 60", "/tmp")
+	task, _ := spawnTestTask(bgManager, "test-session", "sleep 60", "/tmp")
 
 	// Verify running
 	waitForOutput(task.ID, bgManager, 200)
@@ -205,7 +205,7 @@ func TestKillBashTool_SessionIsolation(t *testing.T) {
 	bgManager := NewBackgroundTaskManager(tempDir)
 	tool := NewKillBashTool(bgManager)
 
-	taskA, _ := bgManager.Spawn(context.Background(), "session-a", "sleep 5", "/tmp")
+	taskA, _ := spawnTestTask(bgManager, "session-a", "sleep 5", "/tmp")
 
 	result, err := tool.Execute(context.Background(), map[string]interface{}{
 		"task_id":    taskA.ID,
@@ -273,8 +273,8 @@ func TestListBackgroundTool_Execute(t *testing.T) {
 	}
 
 	// Spawn some tasks
-	task1, _ := bgManager.Spawn(context.Background(), "default", "echo test1", "/tmp")
-	task2, _ := bgManager.Spawn(context.Background(), "default", "sleep 1", "/tmp")
+	task1, _ := spawnTestTask(bgManager, "default", "echo test1", "/tmp")
+	task2, _ := spawnTestTask(bgManager, "default", "sleep 1", "/tmp")
 
 	// List with tasks
 	result2, _ := tool.Execute(context.Background(), map[string]interface{}{})

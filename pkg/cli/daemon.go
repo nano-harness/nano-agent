@@ -9,13 +9,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aliyun/aliyun-oss-go-sdk/oss"
+	"github.com/fatih/color"
 	"github.com/nano-harness/nano-agent/pkg/agent/permission"
 	"github.com/nano-harness/nano-agent/pkg/config"
 	"github.com/nano-harness/nano-agent/pkg/daemon"
 	"github.com/nano-harness/nano-agent/pkg/engine"
 	"github.com/nano-harness/nano-agent/pkg/logger"
-	"github.com/aliyun/aliyun-oss-go-sdk/oss"
-	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
 
@@ -300,10 +300,11 @@ func newDaemonConfigCommand() *cobra.Command {
 	}
 
 	// Add config subcommands
-	cmd.AddCommand(&cobra.Command{
+	var showSecrets bool
+	showCmd := &cobra.Command{
 		Use:   "show",
 		Short: "Show current daemon configuration",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			manager := daemon.NewManager()
 			if err := manager.LoadConfig(); err != nil {
 				color.Red("❌ Failed to load daemon config: %v", err)
@@ -311,17 +312,25 @@ func newDaemonConfigCommand() *cobra.Command {
 			}
 
 			config := manager.GetConfig()
-			data, _ := json.MarshalIndent(config, "", "  ")
-			fmt.Println(string(data))
+			data, err := json.MarshalIndent(config, "", "  ")
+			if err == nil && !showSecrets {
+				data, err = redactJSONForDisplay(data)
+			}
+			if err != nil {
+				return fmt.Errorf("failed to marshal daemon config: %w", err)
+			}
+			cmd.Print(string(data), "\n")
 			return nil
 		},
-	})
+	}
+	showCmd.Flags().BoolVar(&showSecrets, "show-secrets", false, "show secret values without redaction")
+	cmd.AddCommand(showCmd)
 
 	cmd.AddCommand(&cobra.Command{
 		Use:   "set [key] [value]",
 		Short: "Set daemon configuration value",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			manager := daemon.NewManager()
 			if err := manager.LoadConfig(); err != nil {
 				color.Red("❌ Failed to load daemon config: %v", err)
@@ -365,7 +374,11 @@ func newDaemonConfigCommand() *cobra.Command {
 				return fmt.Errorf("failed to save daemon config: %w", err)
 			}
 
-			color.Green("✅ Configuration updated: %s = %s", key, value)
+			displayValue := value
+			if isSensitiveConfigKey(key) {
+				displayValue = redactedConfigValue
+			}
+			color.New(color.FgGreen).Fprintf(cmd.OutOrStdout(), "✅ Configuration updated: %s = %s\n", key, displayValue)
 			return nil
 		},
 	})

@@ -7,7 +7,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nano-harness/nano-agent/pkg/sandbox"
 )
+
+func spawnTestTask(manager *BackgroundTaskManager, sessionID, command, workdir string) (*BackgroundTask, error) {
+	runtime := sandbox.NewRuntime(nil, workdir)
+	environment := (&ShellTool{}).buildEnvironment("")
+	return manager.Spawn(context.Background(), sessionID, command, workdir, runtime, environment)
+}
 
 func TestBackgroundTaskManager_Spawn(t *testing.T) {
 	// Create temporary directory for test
@@ -18,7 +26,7 @@ func TestBackgroundTaskManager_Spawn(t *testing.T) {
 	command := "echo hello && sleep 0.1 && echo world"
 
 	// Spawn background task
-	task, err := manager.Spawn(context.Background(), sessionID, command, "/tmp")
+	task, err := spawnTestTask(manager, sessionID, command, "/tmp")
 	if err != nil {
 		t.Fatalf("Failed to spawn task: %v", err)
 	}
@@ -67,7 +75,7 @@ func TestBackgroundTaskManager_ReadOutput_Incremental(t *testing.T) {
 	sessionID := "test-session"
 	command := "echo line1 && sleep 0.1 && echo line2 && sleep 0.1 && echo line3"
 
-	task, err := manager.Spawn(context.Background(), sessionID, command, "/tmp")
+	task, err := spawnTestTask(manager, sessionID, command, "/tmp")
 	if err != nil {
 		t.Fatalf("Failed to spawn task: %v", err)
 	}
@@ -106,7 +114,7 @@ func TestBackgroundTaskManager_Kill(t *testing.T) {
 	sessionID := "test-session"
 	command := "sleep 60"
 
-	task, err := manager.Spawn(context.Background(), sessionID, command, "/tmp")
+	task, err := spawnTestTask(manager, sessionID, command, "/tmp")
 	if err != nil {
 		t.Fatalf("Failed to spawn task: %v", err)
 	}
@@ -142,9 +150,9 @@ func TestBackgroundTaskManager_List(t *testing.T) {
 	session2 := "session2"
 
 	// Spawn tasks in different sessions
-	task1, _ := manager.Spawn(context.Background(), session1, "echo test1", "/tmp")
-	task2, _ := manager.Spawn(context.Background(), session1, "echo test2", "/tmp")
-	task3, _ := manager.Spawn(context.Background(), session2, "echo test3", "/tmp")
+	task1, _ := spawnTestTask(manager, session1, "echo test1", "/tmp")
+	task2, _ := spawnTestTask(manager, session1, "echo test2", "/tmp")
+	task3, _ := spawnTestTask(manager, session2, "echo test3", "/tmp")
 
 	// List tasks for session1
 	tasks1 := manager.List(session1)
@@ -182,7 +190,7 @@ func TestBackgroundTaskManager_MaxTasks(t *testing.T) {
 	// Spawn MaxTasksPerSession long-running tasks (sleep so they don't complete immediately)
 	var taskIDs []string
 	for i := 0; i < MaxTasksPerSession; i++ {
-		task, err := manager.Spawn(context.Background(), sessionID, "sleep 30", "/tmp")
+		task, err := spawnTestTask(manager, sessionID, "sleep 30", "/tmp")
 		if err != nil {
 			t.Fatalf("Failed to spawn task %d: %v", i, err)
 		}
@@ -191,7 +199,7 @@ func TestBackgroundTaskManager_MaxTasks(t *testing.T) {
 
 	// At max limit, GC should trigger but we should still be able to spawn more
 	// (since GC removes completed tasks). With all tasks sleeping, GC won't free any.
-	task101, err := manager.Spawn(context.Background(), sessionID, "sleep 1", "/tmp")
+	task101, err := spawnTestTask(manager, sessionID, "sleep 1", "/tmp")
 	if err != nil {
 		t.Fatalf("Failed to spawn task after hitting limit: %v", err)
 	}
@@ -222,7 +230,7 @@ func TestBackgroundTaskManager_ExitCode(t *testing.T) {
 	sessionID := "test-session"
 
 	// Test successful command (exit 0)
-	task1, _ := manager.Spawn(context.Background(), sessionID, "exit 0", "/tmp")
+	task1, _ := spawnTestTask(manager, sessionID, "exit 0", "/tmp")
 	// Wait for task to complete (poll up to 3s)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -245,7 +253,7 @@ func TestBackgroundTaskManager_ExitCode(t *testing.T) {
 	}
 
 	// Test failed command (exit 1)
-	task2, _ := manager.Spawn(context.Background(), sessionID, "exit 1", "/tmp")
+	task2, _ := spawnTestTask(manager, sessionID, "exit 1", "/tmp")
 	// Wait for task to complete (poll up to 3s)
 	deadline2 := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline2) {
@@ -278,7 +286,7 @@ func TestBackgroundTaskManager_LogFileLimit(t *testing.T) {
 	// Print 1KB chunks, 150 times = 150KB > 100KB limit
 	command := "for i in {1..150}; do printf '%1024s' | tr ' ' 'x'; done"
 
-	task, err := manager.Spawn(context.Background(), sessionID, command, "/tmp")
+	task, err := spawnTestTask(manager, sessionID, command, "/tmp")
 	if err != nil {
 		t.Fatalf("Failed to spawn task: %v", err)
 	}
@@ -310,7 +318,7 @@ func TestBackgroundTaskManager_ReadOutput_MaxLines(t *testing.T) {
 	sessionID := "test-session"
 	command := "i=1; while [ $i -le 100 ]; do echo line$i; i=$((i+1)); done"
 
-	task, _ := manager.Spawn(context.Background(), sessionID, command, "/tmp")
+	task, _ := spawnTestTask(manager, sessionID, command, "/tmp")
 	time.Sleep(300 * time.Millisecond)
 
 	// Read with max lines = 10

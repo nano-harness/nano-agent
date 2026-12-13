@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,13 +148,17 @@ func runACPServe(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runACPSetup(cmd *cobra.Command, args []string) error {
-	fmt.Println("=== Nano Agent ACP Setup ===")
-	fmt.Println()
-	fmt.Println("This wizard will configure your nano-agent API keys and settings.")
-	fmt.Println()
+func runACPSetup(cmd *cobra.Command, _ []string) error {
+	return runACPSetupWithIO(cmd.InOrStdin(), cmd.OutOrStdout())
+}
 
-	reader := bufio.NewReader(os.Stdin)
+func runACPSetupWithIO(input io.Reader, output io.Writer) error {
+	fmt.Fprintln(output, "=== Nano Agent ACP Setup ===")
+	fmt.Fprintln(output)
+	fmt.Fprintln(output, "This wizard will configure your nano-agent API keys and settings.")
+	fmt.Fprintln(output)
+
+	reader := bufio.NewReader(input)
 
 	// Get home directory
 	homeDir, err := os.UserHomeDir()
@@ -192,10 +197,14 @@ func runACPSetup(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		if defaultValue != "" {
-			fmt.Printf("%s [%s]: ", prompt, defaultValue)
+		displayDefault := defaultValue
+		if isSensitiveConfigKey(key) && displayDefault != "" {
+			displayDefault = "[configured]"
+		}
+		if displayDefault != "" {
+			fmt.Fprintf(output, "%s [%s]: ", prompt, displayDefault)
 		} else {
-			fmt.Printf("%s: ", prompt)
+			fmt.Fprintf(output, "%s: ", prompt)
 		}
 
 		input, err := reader.ReadString('\n')
@@ -257,11 +266,11 @@ func runACPSetup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("write .env file: %w", err)
 	}
 
-	fmt.Println()
-	fmt.Printf("✓ Configuration saved to %s\n", envFile)
-	fmt.Println()
-	fmt.Println("Setup complete. You can now restart the ACP client.")
-	fmt.Println()
+	fmt.Fprintln(output)
+	fmt.Fprintf(output, "✓ Configuration saved to %s\n", envFile)
+	fmt.Fprintln(output)
+	fmt.Fprintln(output, "Setup complete. You can now restart the ACP client.")
+	fmt.Fprintln(output)
 
 	return nil
 }
