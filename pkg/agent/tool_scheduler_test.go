@@ -420,6 +420,58 @@ func TestToolScheduler_ConfirmShellCommand_TriggersApproval(t *testing.T) {
 	}
 }
 
+func TestToolScheduler_UserRejectEmitsToolResult(t *testing.T) {
+	ensureConfigLoaded(t)
+	tb := newShellToolbox(t, t.TempDir())
+
+	var mu sync.Mutex
+	var events []event.StreamEvent
+	handler := func(e event.StreamEvent) {
+		mu.Lock()
+		events = append(events, e)
+		mu.Unlock()
+	}
+	ts := NewToolSchedulerWithOptions(ToolSchedulerOptions{
+		Toolbox:          tb,
+		EventHandler:     handler,
+		RecoveryStrategy: NewToolRecoveryStrategy(handler),
+		ApprovalHandlerV2: func(_ *ToolCallInfo) ApprovalDecision {
+			return ApprovalReject
+		},
+	})
+
+	results, err := ts.ExecuteParallel(context.Background(), []ToolToExecute{{
+		ID:         "reject-1",
+		Name:       "run_shell_command",
+		Parameters: map[string]interface{}{"command": "sleep 0 && sleep 0"},
+	}})
+	if err != nil {
+		t.Fatalf("ExecuteParallel: %v", err)
+	}
+	if result := results["reject-1"]; result == nil || result.Success {
+		t.Fatalf("rejection result = %#v", results["reject-1"])
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	sawResult := false
+	sawCancelledUse := false
+	for _, e := range events {
+		if e.Type == event.EventTypeToolResult && e.ToolResult != nil && e.ToolResult.ID == "reject-1" {
+			sawResult = true
+			if e.ToolResult.Error == "" || e.ToolResult.Content == "" {
+				t.Fatalf("incomplete rejection tool_result: %#v", e.ToolResult)
+			}
+		}
+		if e.Type == event.EventTypeToolUse && e.ToolUse != nil && e.ToolUse.ID == "reject-1" && e.ToolUse.Status == string(StatusCancelled) {
+			sawCancelledUse = true
+		}
+	}
+	if !sawResult || !sawCancelledUse {
+		t.Fatalf("missing rejection events: tool_result=%t cancelled_tool_use=%t", sawResult, sawCancelledUse)
+	}
+}
+
 func TestToolScheduler_ContextApprovalHandler(t *testing.T) {
 	ensureConfigLoaded(t)
 

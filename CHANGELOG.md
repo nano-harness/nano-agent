@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.2] - 2026-12-17
+
+### Fixed
+
+- Load `--config` from the Cobra instance that is actually executing, return a nonzero exit status for invalid `config validate` results, and load the user-level `~/.nano/.env` written by ACP setup.
+- Emit a standard `tool_result` and cancelled tool-use event when a V2 approval handler rejects a call.
+- Update cron E2E fixtures to use valid schedules while exercising immediate execution through `RunTaskNow`.
+
 ## [v0.1.1] - 2026-12-13
 
 ### Security

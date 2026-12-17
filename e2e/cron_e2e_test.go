@@ -23,9 +23,10 @@ func TestCron_BasicTaskExecution(t *testing.T) {
 	cronMgr.Start()
 	defer cronMgr.Stop()
 
-	task, err := cronMgr.ScheduleTask("* * * * * *", "test-task-1")
+	task, err := cronMgr.ScheduleTask("0 0 * * * *", "test-task-1")
 	require.NoError(t, err)
 	require.NotNil(t, task)
+	require.NoError(t, cronMgr.RunTaskNow(task.ID))
 
 	select {
 	case got := <-executionChan:
@@ -66,8 +67,9 @@ func TestCron_MultipleTaskScheduling(t *testing.T) {
 	defer cronMgr.Stop()
 
 	for i := 1; i <= 3; i++ {
-		_, err := cronMgr.ScheduleTask("* * * * * *", fmt.Sprintf("task-%d", i))
+		task, err := cronMgr.ScheduleTask("0 0 * * * *", fmt.Sprintf("task-%d", i))
 		require.NoError(t, err)
+		require.NoError(t, cronMgr.RunTaskNow(task.ID))
 	}
 
 	executions := make(map[string]int)
@@ -95,8 +97,9 @@ func TestCron_TaskErrorHandling(t *testing.T) {
 	cronMgr.Start()
 	defer cronMgr.Stop()
 
-	task, err := cronMgr.ScheduleTask("* * * * * *", "error-task")
+	task, err := cronMgr.ScheduleTask("0 0 * * * *", "error-task")
 	require.NoError(t, err)
+	require.NoError(t, cronMgr.RunTaskNow(task.ID))
 
 	select {
 	case <-executionChan:

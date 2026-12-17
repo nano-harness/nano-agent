@@ -1474,21 +1474,31 @@ func DefaultConfig() *Config {
 	}
 }
 
+func loadEnvDefaults(path string) error {
+	envMap, err := godotenv.Read(path)
+	if err != nil {
+		return err
+	}
+	for key, value := range envMap {
+		if os.Getenv(key) == "" {
+			_ = os.Setenv(key, value)
+		}
+	}
+	return nil
+}
+
 // LoadConfig loads configuration from file and environment
 func LoadConfig(configPath string) (*Config, error) {
-	// Load .env file from the project root. Environment variables already set
-	// by the parent process (e.g. an orchestrator such as nano-symphony) take
-	// precedence over values declared in .env, so we only inject keys that are
-	// not already present in the environment.
-	if envMap, err := godotenv.Read(".env"); err == nil {
-		for key, value := range envMap {
-			if os.Getenv(key) == "" {
-				_ = os.Setenv(key, value)
-			}
-		}
-	} else if !os.IsNotExist(err) {
-		// Use logger instead of fmt.Printf to prevent TUI interference
+	// Environment variables already set by the parent process take precedence.
+	// Project values take precedence over the user-level ACP setup file.
+	if err := loadEnvDefaults(".env"); err != nil && !os.IsNotExist(err) {
 		logger.Warnf("Failed to load .env file: %v", err)
+	}
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		envPath := filepath.Join(homeDir, ".nano", ".env")
+		if err := loadEnvDefaults(envPath); err != nil && !os.IsNotExist(err) {
+			logger.Warnf("Failed to load user .env file: %v", err)
+		}
 	}
 
 	// Load config with deep merge (or legacy mode if flag is set)

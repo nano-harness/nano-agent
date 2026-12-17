@@ -1020,6 +1020,27 @@ func (ts *ToolScheduler) Schedule(ctx context.Context, calls []ToolToExecute) er
 						UserContent: "Tool execution was cancelled by user.",
 					}
 					tr = ts.normalizeToolResultFields(toolCall.Name, tr, nil)
+					if ts.eventHandler != nil {
+						ts.eventHandler(event.StreamEvent{
+							Type: event.EventTypeToolResult,
+							ToolResult: &tools.ToolResult{
+								ID:      toolCall.ID,
+								Content: tr.LLMContent,
+								Error:   tr.Error,
+							},
+						})
+						ts.eventHandler(event.StreamEvent{
+							Type:   event.EventTypeToolUse,
+							Source: "agent_turn",
+							ToolUse: &event.ToolUse{
+								ID:         toolCall.ID,
+								ToolName:   toolCall.Name,
+								Parameters: toolCall.Parameters,
+								Status:     string(StatusCancelled),
+								Result:     tr.UserContent,
+							},
+						})
+					}
 					ts.setStatus(tool.ID, StatusCancelled, tr, fmt.Errorf("cancelled by user"))
 				}
 			} else {

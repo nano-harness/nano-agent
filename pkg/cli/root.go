@@ -273,7 +273,8 @@ var rootCmd = NewRootCmd()
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() error {
-	return NewRootCmd().Execute()
+	rootCmd = NewRootCmd()
+	return rootCmd.Execute()
 }
 
 func init() {
@@ -509,11 +510,11 @@ func NewConfigCommand() *cobra.Command {
 	configCmd.AddCommand(&cobra.Command{
 		Use:   "validate",
 		Short: "Validate that required configuration fields are set",
-		Run: func(_ *cobra.Command, _ []string) {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			cfg := config.Get()
 			if cfg == nil {
 				fmt.Println("❌ No configuration loaded")
-				return
+				return fmt.Errorf("no configuration loaded")
 			}
 			valid := true
 			if cfg.APIKey == "" {
@@ -530,7 +531,9 @@ func NewConfigCommand() *cobra.Command {
 			}
 			if valid {
 				fmt.Println("✅ Configuration is valid")
+				return nil
 			}
+			return fmt.Errorf("configuration validation failed")
 		},
 	})
 
