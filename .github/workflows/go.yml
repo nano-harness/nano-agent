@@ -23,6 +23,8 @@ jobs:
         run: go mod tidy
       - name: Run tests
         run: go test ./...
+      - name: Cron E2E
+        run: go test -race -tags=e2e ./e2e -run '^TestCron_' -count=1
       - name: TUI teatest (L2)
         run: go test -race ./pkg/ui/bubbletea/...
       - name: TUI PTY E2E (L3)
